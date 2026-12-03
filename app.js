@@ -440,7 +440,11 @@
       btn.disabled = true; m.textContent = "Tekshirilmoqda…";
       var typed = inp.value;
       tryCode(typed).then(function (raw) {
-        return codeHash(typed).then(function (h) { save("kh", h); save("klog", ""); return openWith(raw); }).then(function () { save("k", toB64(raw)); route(); });
+        return codeHash(typed).then(function (h) { save("kh", h); save("klog", ""); return openWith(raw); }).then(function () {
+          save("k", toB64(raw));
+          try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+          route();
+        });
       })
         .catch(function (e) {
           btn.disabled = false;
@@ -449,7 +453,9 @@
     };
   }
   var lo = document.getElementById("logout");
-  if (lo) lo.onclick = function () { save("k", null); save("kh", null); location.hash = "#/"; location.reload(); };
+  if (lo) lo.onclick = function () {
+    if (!confirm("Chiqsangiz, keyingi safar kodni qayta kiritishingiz kerak bo‘ladi. Chiqasizmi?")) return;
+    save("k", null); save("kh", null); location.hash = "#/"; location.reload(); };
 
   /* ---------- admin ---------- */
   var admData = null, admFilter = "all", admQ = "", admSrv = null, admErr = "";
@@ -575,9 +581,21 @@
     if (p[1] === "pdf") pdfView(s, p[2]); else if (p[1] === "test") testView(s); else cardsView(s);
   }
   window.addEventListener("hashchange", function () { route(); window.scrollTo(0, 0); });
+  // Kod bir marta kiritilgach, shu brauzerda eslab qolinadi ("Chiqish" bosilmaguncha).
   var saved = ENC ? load("k", null) : null;
-  if (saved && window.crypto && crypto.subtle) {
+  function reopen() {
     app.innerHTML = '<p class="muted" style="text-align:center;padding:60px 0">Yuklanmoqda…</p>';
-    openWith(b64(saved)).then(route, function () { save("k", null); route(); });
+    openWith(b64(saved)).then(route, function (e) {
+      // Kalit eskirgan (kod bekor qilingan) bo'lsagina unutiladi; internet uzilsa kod saqlanib qoladi.
+      if (e && (e.name === "OperationError" || e.name === "SyntaxError" || e.name === "DataError")) { save("k", null); route(); return; }
+      app.innerHTML = '<section class="lock"><h1>Ulanib bo‘lmadi</h1><p>Internet aloqasini tekshiring. Kodingiz saqlangan — qayta kiritish shart emas.</p>' +
+        '<button class="btn pri" type="button" id="rt">Qayta urinish ↻</button></section>';
+      document.getElementById("rt").onclick = reopen;
+    });
+  }
+  if (saved && window.crypto && crypto.subtle) {
+    reopen();
+    // Brauzer joy tanqisligida sayt ma'lumotini o'zi o'chirib yubormasligini so'raymiz.
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   } else route();
 })();

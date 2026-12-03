@@ -100,6 +100,66 @@
   }
 
   /* ---------- pdf ---------- */
+  // Telefonlar PDF'ni sahifa ichida (iframe) ko'rsata olmaydi, shuning uchun u yerda pdf.js bilan bet-bet chiziladi.
+  var TOUCH = window.matchMedia("(hover: none), (pointer: coarse), (max-width: 760px)").matches;
+  var PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+  var pdfjsP = null, pdfDocs = {};
+  function loadPdfJs() {
+    if (!pdfjsP) pdfjsP = new Promise(function (ok, fail) {
+      var sc = document.createElement("script"); sc.src = PDFJS + "pdf.min.js";
+      sc.onload = function () { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js"; ok(window.pdfjsLib); };
+      sc.onerror = function () { pdfjsP = null; fail(new Error("pdf.js")); };
+      document.head.appendChild(sc);
+    });
+    return pdfjsP;
+  }
+  function pdfPages(box, key, url, start) {
+    box.innerHTML = '<div class="pv"><div class="pv-bar"><button class="btn" id="pv-prev" type="button" aria-label="Oldingi bet">←</button>' +
+      '<label class="pv-num"><input id="pv-in" type="number" inputmode="numeric" min="1" value="' + start + '"> / <span id="pv-tot">…</span></label>' +
+      '<button class="btn" id="pv-next" type="button" aria-label="Keyingi bet">→</button></div>' +
+      '<div class="pv-page" id="pv-page"><span class="muted small">Bet yuklanmoqda…</span></div></div>';
+    var doc, cur = start, busy = false, want = 0;
+    var $ = function (id) { return document.getElementById(id); };
+    function show(n) {
+      if (!doc || !$("pv-in")) return;
+      n = Math.max(1, Math.min(doc.numPages, n | 0 || 1)); cur = n;
+      $("pv-in").value = n; $("pv-prev").disabled = n <= 1; $("pv-next").disabled = n >= doc.numPages;
+      if (busy) { want = n; return; }
+      busy = true;
+      doc.getPage(n).then(function (p) {
+        var holder = $("pv-page"); if (!holder) return;
+        var w = holder.clientWidth || 340, base = p.getViewport({ scale: 1 }), dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        var vp = p.getViewport({ scale: w / base.width * dpr });
+        var c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height; c.style.width = "100%";
+        return p.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise.then(function () {
+          var h = $("pv-page"); if (h) { h.innerHTML = ""; h.appendChild(c); }
+        });
+      }).catch(function () {
+        var h = $("pv-page"); if (h) h.innerHTML = '<span class="muted small">Bu betni chizib bo‘lmadi. Yuqoridagi tugma orqali PDF’ni yuklab oling.</span>';
+      }).then(function () { busy = false; var h = $("pv-page"); if (want && h) { var x = want; want = 0; show(x); } else want = 0; });
+    }
+    $("pv-prev").onclick = function () { show(cur - 1); window.scrollTo({ top: $("pv-page").getBoundingClientRect().top + scrollY - 70 }); };
+    $("pv-next").onclick = function () { show(cur + 1); window.scrollTo({ top: $("pv-page").getBoundingClientRect().top + scrollY - 70 }); };
+    $("pv-in").onchange = function () { show(+this.value); };
+    swipe($("pv-page"), function (d) { show(cur + d); });
+    var p = pdfDocs[key] || (pdfDocs[key] = loadPdfJs().then(function (lib) {
+      return fetch(url).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return lib.getDocument({ data: new Uint8Array(b) }).promise; });
+    }).catch(function (e) { delete pdfDocs[key]; throw e; }));
+    p.then(function (d) { doc = d; if ($("pv-tot")) { $("pv-tot").textContent = d.numPages; show(cur); } }).catch(function () {
+      var h = $("pv-page"); if (h) h.innerHTML = '<span class="muted small">PDF’ni bu yerda ko‘rsatib bo‘lmadi. Yuqoridagi «PDF yuklab olish» tugmasidan foydalaning.</span>';
+    });
+  }
+  // Barmoq bilan chapga/o'ngga surish: d = +1 keyingi, -1 oldingi.
+  function swipe(el, cb) {
+    if (!el) return;
+    var x0 = null, y0 = 0;
+    el.addEventListener("touchstart", function (e) { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } else x0 = null; }, { passive: true });
+    el.addEventListener("touchend", function (e) {
+      if (x0 === null) return;
+      var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { el.dataset.swiped = "1"; cb(dx < 0 ? 1 : -1); }
+    }, { passive: true });
+  }
   var pdfCache = {};
   function pdfUrl(key) {
     if (!ENC) return Promise.resolve("pdf/" + key + ".pdf");
@@ -117,7 +177,8 @@
         '<a class="btn pri" href="' + url + '" download="' + esc(s.file) + '">PDF yuklab olish ↓</a>' +
         '<a class="btn" href="' + url + (pg ? "#page=" + pg : "") + '" target="_blank" rel="noopener">Yangi oynada ochish</a>' +
         '<span class="muted small">' + items(s.key).length + " ta savolning to‘liq javoblari · " + s.pages + " bet · " + s.mb + " MB" + (pg ? " · " + pg + "-bet ochildi" : "") + "</span>";
-      document.getElementById("p-box").innerHTML = '<iframe class="pdfbox" src="' + url + (pg ? "#page=" + pg : "") + '" title="' + esc(s.title) + ' PDF"></iframe>';
+      if (TOUCH) pdfPages(document.getElementById("p-box"), s.key, url, pg || 1);
+      else document.getElementById("p-box").innerHTML = '<iframe class="pdfbox" src="' + url + (pg ? "#page=" + pg : "") + '" title="' + esc(s.title) + ' PDF"></iframe>';
     }).catch(function () {
       var d = document.getElementById("p-dl"); if (d) d.innerHTML = '<span class="muted">PDF faylni yuklab bo‘lmadi. Internetni tekshirib, sahifani yangilang.</span>';
     });
@@ -174,12 +235,12 @@
           (st.back
             ? '<div class="qsmall">' + esc(it.q) + "</div>" + md(it.a) +
               '<p class="small" style="margin:14px 0 0"><a id="fc-pdf" href="#/' + key + "/pdf/" + it.page + '">To‘liq javob PDF’da — ' + it.page + "-bet →</a></p>"
-            : '<div class="q">' + esc(it.q) + '</div><div class="hint">Javobni ko‘rish uchun bosing (yoki Probel)</div>') +
+            : '<div class="q">' + esc(it.q) + '</div><div class="hint">' + (TOUCH ? "Javobni ko‘rish uchun bosing · keyingisiga o‘tish uchun suring" : "Javobni ko‘rish uchun bosing (yoki Probel)") + "</div>") +
           "</div></div>" +
           '<div class="fc-nav"><button class="btn prev" id="c-prev" type="button"' + (st.i === 0 ? " disabled" : "") + ">← Oldingi</button>" +
           '<button class="btn bad" id="c-no" type="button">✗ Bilmayman</button><button class="btn ok" id="c-yes" type="button">✓ Bilaman</button>' +
           '<button class="btn next" id="c-next" type="button"' + (st.i >= st.order.length - 1 ? " disabled" : "") + ">Keyingi →</button></div>" +
-          '<p class="muted small" style="text-align:center;margin-top:10px">Klaviatura: Probel — aylantirish · ← → — o‘tish · 1 — bilmayman · 2 — bilaman</p>';
+          (TOUCH ? "" : '<p class="muted small" style="text-align:center;margin-top:10px">Klaviatura: Probel — aylantirish · ← → — o‘tish · 1 — bilmayman · 2 — bilaman</p>');
       }
       view.innerHTML = h; st.anim = false;
       bind();
@@ -201,7 +262,8 @@
       var q = $("c-q"), tm;
       q.oninput = function () { clearTimeout(tm); var v = this.value; tm = setTimeout(function () { st.q = v; rebuild(); draw(); var e = $("c-q"); e.focus(); e.setSelectionRange(v.length, v.length); }, 250); };
       if ($("fc")) {
-        $("fc").onclick = function (e) { if (e.target.closest("a")) return; flip(); };
+        $("fc").onclick = function (e) { if (e.target.closest("a") || this.dataset.swiped) return; flip(); };
+        swipe($("fc"), go);
         $("c-prev").onclick = function () { go(-1); }; $("c-next").onclick = function () { go(1); };
         $("c-no").onclick = function () { mark(0); }; $("c-yes").onclick = function () { mark(1); };
       }
@@ -253,7 +315,7 @@
           '<div class="small" style="margin-top:6px"><a href="#/' + key + '/cards" id="t-card">Kartochkasi: № ' + q.it.n + '</a> · <a href="#/' + key + "/pdf/" + q.it.page + '">PDF ' + q.it.page + "-bet →</a></div></div>" +
           '<button class="btn pri" id="t-next" type="button">' + (st.i === st.qs.length - 1 ? "Natijani ko‘rish" : "Keyingi savol →") + "</button>";
       }
-      h += '</div><p style="margin-top:12px"><button class="btn" id="t-stop" type="button">Testni to‘xtatish</button> <span class="muted small">Klaviatura: 1–4 — variant, Enter — keyingi</span></p>';
+      h += '</div><p style="margin-top:12px"><button class="btn" id="t-stop" type="button">Testni to‘xtatish</button> ' + (TOUCH ? "" : '<span class="muted small">Klaviatura: 1–4 — variant, Enter — keyingi</span>') + "</p>";
       view.innerHTML = h;
       [].forEach.call(view.querySelectorAll(".opt"), function (b) { b.onclick = function () { if (q.pick === null) { q.pick = +b.dataset.i; run(); } }; });
       var nx = document.getElementById("t-next");

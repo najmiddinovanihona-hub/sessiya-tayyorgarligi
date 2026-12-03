@@ -240,7 +240,7 @@ a.ghost[hidden] { display: none; }
 .btn.sm { min-height: 36px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
 .adm-fan { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .adm-fan .fch { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
-  font: 600 12px var(--mono); letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
+  font: 500 13px "Space Grotesk", sans-serif; color: var(--muted); cursor: pointer; user-select: none; }
 .adm-fan .fch input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .adm-fan .fch.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .adm-fan .fn { font: 11.5px var(--mono); color: var(--muted); margin-left: 4px; }

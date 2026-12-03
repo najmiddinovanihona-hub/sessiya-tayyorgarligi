@@ -626,7 +626,7 @@
         var when = live ? (us ? "Kirgan: " + (names.length ? names.join(", ") + " · " : "") + fmtDate(us.oxirgi) + " · " + us.soni + " kun" : (on ? "Hali kirmagan" : "")) : (e.at || "");
         var fk = fansOf(c), nf = Object.keys(fk).length;
         var fans = '<span class="adm-fan" role="group" aria-label="Ochilgan fanlar">' + SUBJECTS.map(function (s) {
-          return '<label class="fch' + (fk[s.key] ? " on" : "") + '" title="' + esc(s.title) + '"><input type="checkbox" data-f="' + s.key + '"' + (fk[s.key] ? " checked" : "") + (live ? "" : " disabled") + ">" + s.icon + "</label>";
+          return '<label class="fch' + (fk[s.key] ? " on" : "") + '" title="' + esc(s.title) + '"><input type="checkbox" data-f="' + s.key + '"' + (fk[s.key] ? " checked" : "") + (live ? "" : " disabled") + ">" + esc(s.title) + "</label>";
         }).join("") + '<span class="fn">' + (nf === SUBJECTS.length ? "hammasi" : nf + "/" + SUBJECTS.length) + "</span></span>";
         var warn = (live && on && !nf ? '<span class="adm-warn">⚠ Bu kodga birorta fan belgilanmagan — xaridor hech narsani ko‘ra olmaydi</span>' : "") + (names.length > 1 ? '<span class="adm-warn">⚠ Bu kod bilan ' + names.length + " xil ism kirgan — kod boshqalarga berilgan bo‘lishi mumkin</span>" : "");
         h += '<div class="adm-row' + (on ? " on" : "") + (us ? " used" : "") + '" data-c="' + esc(c.code) + '"><span class="n">' + c.n + '</span><code class="code">' + esc(c.code) + "</code>" +

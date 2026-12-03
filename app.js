@@ -1,6 +1,7 @@
 (function () {
   "use strict";
-  var DATA = window.DATA || {}, ENC = !!window.ENC, unlocked = !ENC, KEY = null, ADMIN = null, SB = window.SB || null;
+  var DATA = window.DATA || {}, ENC = !!window.ENC, unlocked = !ENC, ADMIN = null, SB = window.SB || null, META = window.META || {};
+  var FK = {}, FRAW = {}; // ochilgan fanlar kalitlari (CryptoKey) va admin uchun xom kalitlar
   var SUBJECTS = [
     { key: "elektronika", title: "Elektronika va sxemalar 1", icon: "EL", c: "#f59e0b", c2: "#ef4444", pages: 257, mb: "4,8", desc: "Elektr zanjirlar, yarimo‘tkazgichlar, diodlar, tranzistorlar va masalalar yechimi", file: "Elektronika_va_sxemalar_1_javoblar.pdf" },
     { key: "algebra", title: "Chiziqli algebra", icon: "LA", c: "#3b82f6", c2: "#6366f1", pages: 49, mb: "1,0", desc: "Matritsalar, determinantlar, tenglamalar sistemasi, vektorlar va analitik geometriya", file: "Chiziqli_algebra_javoblar.pdf" },
@@ -52,6 +53,8 @@
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function subj(key) { for (var i = 0; i < SUBJECTS.length; i++) if (SUBJECTS[i].key === key) return SUBJECTS[i]; return null; }
   function items(key) { return (DATA[key] && DATA[key].items) || []; }
+  function isOpen(key) { return !ENC || !!DATA[key]; }
+  function nOf(key) { return items(key).length || (META[key] && META[key].n) || 0; }
   function secs(key) { return (DATA[key] && DATA[key].sections) || []; }
   function secOptions(key, cur) {
     return '<option value="-1">Barcha bo‘limlar</option>' + secs(key).map(function (s, i) {
@@ -64,15 +67,26 @@
   /* ---------- home ---------- */
   function home() {
     document.title = "Sessiya tayyorgarligi";
-    var total = 0, knAll = 0;
-    SUBJECTS.forEach(function (s) { total += items(s.key).length; knAll += countKnown(s.key); });
+    var total = 0, knAll = 0, nOpen = 0;
+    SUBJECTS.forEach(function (s) { if (isOpen(s.key)) { nOpen++; total += items(s.key).length; knAll += countKnown(s.key); } });
     var h = '<section class="hero"><div class="hero-in"><div class="hello">Xush kelibsiz</div>' +
       "<h1>Sessiyaga tayyorgarlik</h1><p>Barcha yakuniy nazorat savollari bir joyda: to‘liq javobli PDF, testlar va tushunarli savol-javob kartochkalari.</p>" +
-      '<div class="hstats"><div><b>' + SUBJECTS.length + "</b><span>fan</span></div><div><b>" + total + "</b><span>savol</span></div><div><b>" + total +
+      '<div class="hstats"><div><b>' + nOpen + (nOpen < SUBJECTS.length ? "/" + SUBJECTS.length : "") + "</b><span>" + (nOpen < SUBJECTS.length ? "fan ochiq" : "fan") + "</span></div><div><b>" + total + "</b><span>savol</span></div><div><b>" + total +
       "</b><span>test</span></div><div><b>" + knAll + "</b><span>o‘zlashtirildi</span></div></div></div>" +
       '<a class="author" href="#/portfolio"><span class="av" aria-hidden="true">NN</span><span><b>Nihona Najmiddinova</b><i>Portfolio →</i></span></a></section>' +
+      (nOpen < SUBJECTS.length ? '<aside class="notice lockinfo"><span class="nl">🔒 Yopiq fanlar</span><p>' + (nOpen ? "Sizda " + nOpen + " ta fan ochiq. " : "Sizga hali birorta fan ochilmagan. ") +
+        "Qolgan fanlarni ochish uchun sotuvchiga yozing — ochilgach, sahifani yangilasangiz kifoya, kod qayta so‘ralmaydi.</p></aside>" : "") +
       '<h2 class="sect">Fanlar</h2><div class="grid">';
     SUBJECTS.forEach(function (s) {
+      if (!isOpen(s.key)) {
+        var ln = nOf(s.key);
+        h += '<a class="subj locked" href="#/' + s.key + '" style="--c:' + s.c + ";--c2:" + s.c2 + '">' +
+          '<div class="subj-top"><div class="ic" aria-hidden="true">' + s.icon + '</div><span class="go">🔒 YOPIQ</span></div>' +
+          "<h3>" + esc(s.title) + '</h3><p class="desc">' + esc(s.desc) + "</p>" +
+          '<div class="pills"><span>' + ln + " savol</span><span>" + ln + " test</span><span>PDF · " + s.pages + " bet</span></div>" +
+          '<div class="stats"><span>Bu fan sizda ochilmagan</span><span>Qanday ochiladi →</span></div></a>';
+        return;
+      }
       var n = items(s.key).length, kn = countKnown(s.key), best = load("best:" + s.key, null), pct = n ? Math.round(kn / n * 100) : 0;
       h += '<a class="subj" href="#/' + s.key + '/cards" style="--c:' + s.c + ";--c2:" + s.c2 + '">' +
         '<div class="subj-top"><div class="ic" aria-hidden="true">' + s.icon + '</div><span class="go" aria-hidden="true">OCHISH →</span></div>' +
@@ -82,6 +96,23 @@
         '<div class="stats"><span>O‘zlashtirildi: ' + kn + "/" + n + "</span><span>" + (best ? "Eng yaxshi test: " + best.pct + "%" : "Test ishlanmagan") + "</span></div></a>";
     });
     app.innerHTML = h + '</div><aside class="notice"><span class="nl">Eslatma</span><p><b>Siz bu materialni o‘z mehnatingiz evaziga oldingiz.</b> Iltimos, uni boshqalarga tarqatmang — shu bilan o‘z mehnatingizni ham, saytni yaratgan inson mehnatini ham qadrlagan bo‘lasiz.</p></aside>';
+  }
+
+  /* ---------- yopiq fan ---------- */
+  function lockedSubj(s) {
+    document.title = s.title + " — yopiq";
+    var ln = nOf(s.key);
+    app.innerHTML = '<a class="crumb" href="#/">← Barcha fanlar</a><section class="lock"><div class="hello">🔒 Yopiq fan</div><h1>' + esc(s.title) + "</h1>" +
+      "<p>" + esc(s.desc) + "</p>" +
+      '<div class="pills" style="margin:14px 0 6px"><span>' + ln + " savol</span><span>" + ln + " test</span><span>PDF · " + s.pages + " bet</span></div>" +
+      "<p>Bu fan sizning kodingizda hali ochilmagan. Uni ochish uchun sotuvchiga yozing. Ochilgandan keyin pastdagi tugmani bosing — kodni qayta kiritish shart emas.</p>" +
+      '<button class="btn pri" type="button" id="ls-r">Tekshirish ↻</button><div class="lk-msg" id="ls-m" role="status"></div></section>';
+    document.getElementById("ls-r").onclick = function () {
+      var b = this, m = document.getElementById("ls-m"); b.disabled = true; m.textContent = "Tekshirilmoqda…";
+      openWith(b64(load("k2", "")), load("kh", "")).then(function () {
+        if (isOpen(s.key)) route(); else { b.disabled = false; m.textContent = "Hali ochilmagan. Sotuvchi ochgandan keyin qayta bosing."; }
+      }, function () { b.disabled = false; m.textContent = "Ulanib bo‘lmadi. Internetni tekshiring."; });
+    };
   }
 
   /* ---------- subject frame ---------- */
@@ -163,7 +194,7 @@
   var pdfCache = {};
   function pdfUrl(key) {
     if (!ENC) return Promise.resolve("pdf/" + key + ".pdf");
-    if (!pdfCache[key]) pdfCache[key] = fetchDecZ(key + ".pdf").then(function (buf) {
+    if (!pdfCache[key]) pdfCache[key] = fetchDecZ(key + ".pdf", FK[key]).then(function (buf) {
       return URL.createObjectURL(new Blob([buf], { type: "application/pdf" }));
     }).catch(function (e) { delete pdfCache[key]; throw e; });
     return pdfCache[key];
@@ -381,15 +412,15 @@
   function importKey(raw) { return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]); }
   // Siqilgan nusxani (.gz.bin) olib ochadi — kamroq internet; eski brauzerlarda oddiy .bin olinadi.
   var GZ = typeof DecompressionStream === "function";
-  function fetchDecZ(name) {
-    if (!GZ) return fetchDec("enc/" + name + ".bin");
-    return fetchDec("enc/" + name + ".gz.bin").then(function (buf) {
+  function fetchDecZ(name, key) {
+    if (!GZ) return fetchDec("enc/" + name + ".bin", key);
+    return fetchDec("enc/" + name + ".gz.bin", key).then(function (buf) {
       return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
     });
   }
   function fetchDec(url, key) {
     return fetch(url, { cache: "no-cache" }).then(function (r) { if (!r.ok) throw new Error("net"); return r.arrayBuffer(); }).then(function (buf) {
-      return crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(buf, 0, 12) }, key || KEY, new Uint8Array(buf, 12));
+      return crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(buf, 0, 12) }, key, new Uint8Array(buf, 12));
     });
   }
   function codeHash(code) {
@@ -416,15 +447,47 @@
     if (load("klog", "") === d) return;
     rpc("log_kirish", { p_h: h, p_ism: load("name", "") || "" }).then(function () { save("klog", d); }, function () {});
   }
-  function openWith(raw) {
+  var TE = new TextEncoder();
+  // Qaysi fanlar ochiq: admin hammasini oladi; xaridor — Supabase'dagi o'z ruxsatlarini (kodning shaxsiy kaliti bilan ochadi).
+  function grants(raw, h) {
+    if (raw.length >= 64) {
+      return crypto.subtle.importKey("raw", raw.slice(0, 32), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]).then(function (mk) {
+        return Promise.all(SUBJECTS.map(function (s) { return crypto.subtle.sign("HMAC", mk, TE.encode("fan:" + s.key)).then(function (b) { return [s.key, b]; }); }));
+      }).then(pairs);
+    }
+    return crypto.subtle.importKey("raw", raw.slice(0, 32), "AES-GCM", false, ["decrypt"]).then(function (wk) {
+      return rpc("fan_kalitlar", { p_h: h }).then(function (rows) {
+        return Promise.all((rows || []).map(function (r) {
+          return crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(r.iv), additionalData: TE.encode("fan:" + r.k) }, wk, b64(r.w))
+            .then(function (b) { return [r.k, b]; }, function () { return null; });
+        })).then(function (ps) {
+          var o = pairs(ps), c = {}; Object.keys(o).forEach(function (k) { c[k] = toB64(o[k]); }); save("fk", c); return o;
+        });
+      }, function (e) {
+        // Internet yo'q: oxirgi marta ochilgan fanlar bilan ishlayveradi.
+        var c = load("fk", null), o = {}; if (!c) throw e;
+        Object.keys(c).forEach(function (k) { o[k] = b64(c[k]).buffer; }); return o;
+      });
+    });
+  }
+  function pairs(ps) { var o = {}; ps.forEach(function (p) { if (p) o[p[0]] = p[1]; }); return o; }
+  function openWith(raw, h) {
     raw = new Uint8Array(raw);
-    return importKey(raw.slice(0, 32)).then(function (k) { KEY = k; return raw.length >= 64 ? importKey(raw.slice(32, 64)) : null; }).then(function (ak) {
-      ADMIN = ak; return fetchDecZ("data");
-    }).then(function (buf) {
-      DATA = JSON.parse(new TextDecoder().decode(buf)); unlocked = true;
-      document.getElementById("logout").hidden = false;
-      document.getElementById("admin-link").hidden = !ADMIN;
-      logVisit();
+    return (raw.length >= 64 ? importKey(raw.slice(32, 64)) : Promise.resolve(null)).then(function (ak) {
+      ADMIN = ak; return grants(raw, h);
+    }).then(function (g) {
+      var fk = {}, data = {};
+      FRAW = ADMIN ? g : {};
+      return Promise.all(Object.keys(g).filter(function (k) { return subj(k); }).map(function (k) {
+        return importKey(new Uint8Array(g[k])).then(function (key) { fk[k] = key; return fetchDecZ("d-" + k, key); }).then(function (buf) {
+          data[k] = JSON.parse(new TextDecoder().decode(buf));
+        }).catch(function (e) { delete fk[k]; if (!(e && e.name === "OperationError")) throw e; });
+      })).then(function () {
+        FK = fk; DATA = data; pdfCache = {}; pdfDocs = {}; unlocked = true;
+        document.getElementById("logout").hidden = false;
+        document.getElementById("admin-link").hidden = !ADMIN;
+        logVisit();
+      });
     });
   }
   function tryCode(code) {
@@ -462,8 +525,8 @@
       btn.disabled = true; m.textContent = "Tekshirilmoqda…";
       var typed = inp.value;
       tryCode(typed).then(function (raw) {
-        return codeHash(typed).then(function (h) { save("kh", h); save("klog", ""); return openWith(raw); }).then(function () {
-          save("k", toB64(raw));
+        return codeHash(typed).then(function (h) { save("kh", h); save("klog", ""); save("fk", null); return openWith(raw, h); }).then(function () {
+          save("k2", toB64(raw));
           try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
           route();
         });
@@ -477,7 +540,7 @@
   var lo = document.getElementById("logout");
   if (lo) lo.onclick = function () {
     if (!confirm("Chiqsangiz, keyingi safar kodni qayta kiritishingiz kerak bo‘ladi. Chiqasizmi?")) return;
-    save("k", null); save("kh", null); location.hash = "#/"; location.reload(); };
+    save("k2", null); save("kh", null); save("fk", null); location.hash = "#/"; location.reload(); };
 
   /* ---------- admin ---------- */
   var admData = null, admFilter = "all", admQ = "", admSrv = null, admErr = "";
@@ -488,7 +551,8 @@
       var used = {}, marks = {};
       (r && r.kirishlar || []).forEach(function (k) { used[k.h] = k; });
       (r && r.berilgan || []).forEach(function (m) { marks[m.h] = m; });
-      admErr = ""; return { used: used, marks: marks };
+      var fan = {}; (r && r.fanlar || []).forEach(function (f) { (fan[f.h] = fan[f.h] || {})[f.k] = 1; });
+      admErr = ""; return { used: used, marks: marks, fan: fan };
     }, function (e) { admErr = "Server bilan bog‘lanib bo‘lmadi (" + e.message + "). Belgilar vaqtincha shu brauzerda saqlanadi."; return null; });
   }
   function adminView() {
@@ -522,6 +586,17 @@
       });
       draw();
     }
+    function fansOf(c) { return live ? admSrv.fan[c.h] || {} : {}; }
+    function setFan(c, k, on, box) {
+      box.disabled = true;
+      var p = on ? crypto.subtle.importKey("raw", b64(c.w), "AES-GCM", false, ["encrypt"]).then(function (wk) {
+        var iv = crypto.getRandomValues(new Uint8Array(12));
+        return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: TE.encode("fan:" + k) }, wk, FRAW[k]).then(function (ct) { return { iv: toB64(iv), w: toB64(ct) }; });
+      }) : Promise.resolve({ iv: null, w: null });
+      p.then(function (x) { return rpc("admin_fan", { p_token: admData.token, p_h: c.h, p_k: k, p_iv: x.iv, p_w: x.w }); }).then(function () {
+        var f = admSrv.fan[c.h] = admSrv.fan[c.h] || {}; if (on) f[k] = 1; else delete f[k]; draw();
+      }, function () { admErr = "Fan belgisi saqlanmadi — internetni tekshirib, qayta urinib ko‘ring."; draw(); });
+    }
     function draw() {
       var all = admData.codes, g = all.filter(isGiven).length, u = all.filter(usedOf).length, q = admQ.trim().toLowerCase();
       var list = all.filter(function (c) {
@@ -549,11 +624,15 @@
         var e = given[c.code] || {}, on = isGiven(c), us = usedOf(c);
         var names = us && us.ismlar && us.ismlar.length ? us.ismlar : (us && us.ism ? [us.ism] : []);
         var when = live ? (us ? "Kirgan: " + (names.length ? names.join(", ") + " · " : "") + fmtDate(us.oxirgi) + " · " + us.soni + " kun" : (on ? "Hali kirmagan" : "")) : (e.at || "");
-        var warn = names.length > 1 ? '<span class="adm-warn">⚠ Bu kod bilan ' + names.length + " xil ism kirgan — kod boshqalarga berilgan bo‘lishi mumkin</span>" : "";
+        var fk = fansOf(c), nf = Object.keys(fk).length;
+        var fans = '<span class="adm-fan" role="group" aria-label="Ochilgan fanlar">' + SUBJECTS.map(function (s) {
+          return '<label class="fch' + (fk[s.key] ? " on" : "") + '" title="' + esc(s.title) + '"><input type="checkbox" data-f="' + s.key + '"' + (fk[s.key] ? " checked" : "") + (live ? "" : " disabled") + ">" + s.icon + "</label>";
+        }).join("") + '<span class="fn">' + (nf === SUBJECTS.length ? "hammasi" : nf + "/" + SUBJECTS.length) + "</span></span>";
+        var warn = (live && on && !nf ? '<span class="adm-warn">⚠ Bu kodga birorta fan belgilanmagan — xaridor hech narsani ko‘ra olmaydi</span>' : "") + (names.length > 1 ? '<span class="adm-warn">⚠ Bu kod bilan ' + names.length + " xil ism kirgan — kod boshqalarga berilgan bo‘lishi mumkin</span>" : "");
         h += '<div class="adm-row' + (on ? " on" : "") + (us ? " used" : "") + '" data-c="' + esc(c.code) + '"><span class="n">' + c.n + '</span><code class="code">' + esc(c.code) + "</code>" +
           '<span class="st ' + (us ? "u" : on ? "g" : "f") + '">' + (us ? "Ishlatilgan" : on ? "Berilgan" : "Bo‘sh") + "</span>" +
           '<input class="who" type="text" placeholder="Kimga berildi (ism)" value="' + esc(e.name || "") + '" aria-label="Kimga berildi">' +
-          '<span class="when" title="' + esc(us ? "Birinchi: " + fmtDate(us.birinchi) : "") + '">' + esc(when) + "</span>" + warn +
+          '<span class="when" title="' + esc(us ? "Birinchi: " + fmtDate(us.birinchi) : "") + '">' + esc(when) + "</span>" + fans + warn +
           '<button class="btn sm" data-a="copy" type="button">Xabarni nusxalash</button>' +
           '<button class="btn sm" data-a="toggle" type="button">' + (on ? "Bo‘shatish" : "Berildi") + "</button></div>";
       });
@@ -588,8 +667,10 @@
         row.querySelector('[data-a="toggle"]').onclick = function () {
           setMark(c, isGiven(c) ? { name: "", at: "", on: false } : { name: who.value.trim(), at: today(), on: true });
         };
+        [].forEach.call(row.querySelectorAll("[data-f]"), function (bx) { bx.onchange = function () { setFan(c, bx.dataset.f, bx.checked, bx); }; });
         row.querySelector('[data-a="copy"]').onclick = function () {
-          var b = this, txt = "Sessiya tayyorgarligi\nSayt: " + admData.site + "\nKirish kodi: " + c.code + "\n\nIltimos, kodni boshqalarga bermang.";
+          var fk = fansOf(c), fl = SUBJECTS.filter(function (s) { return fk[s.key]; }).map(function (s) { return s.title; });
+          var b = this, txt = "Sessiya tayyorgarligi\nSayt: " + admData.site + "\nKirish kodi: " + c.code + (fl.length ? "\nOchilgan fanlar: " + fl.join(", ") : "") + "\n\nIltimos, kodni boshqalarga bermang.";
           (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { b.textContent = "Nusxalandi ✓"; }, function () { window.prompt("Nusxalang:", txt); });
         };
       });
@@ -607,16 +688,19 @@
     if (p[0] === "portfolio") { portfolioView(); return; }
     if (p[0] === "admin") { adminView(); return; }
     if (!s) { home(); return; }
+    if (!isOpen(s.key)) { lockedSubj(s); return; }
     if (p[1] === "pdf") pdfView(s, p[2]); else if (p[1] === "test") testView(s); else cardsView(s);
   }
   window.addEventListener("hashchange", function () { route(); window.scrollTo(0, 0); });
   // Kod bir marta kiritilgach, shu brauzerda eslab qolinadi ("Chiqish" bosilmaguncha).
-  var saved = ENC ? load("k", null) : null;
+  var saved = ENC ? load("k2", null) : null, upgraded = false;
+  // Eski versiyada saqlangan kalit endi ishlamaydi: bir marta kodni qayta kiritish kerak.
+  if (ENC && !saved && load("k", null)) { save("k", null); upgraded = true; }
   function reopen() {
     app.innerHTML = '<p class="muted" style="text-align:center;padding:60px 0">Yuklanmoqda…</p>';
-    openWith(b64(saved)).then(route, function (e) {
+    openWith(b64(saved), load("kh", "")).then(route, function (e) {
       // Kalit eskirgan (kod bekor qilingan) bo'lsagina unutiladi; internet uzilsa kod saqlanib qoladi.
-      if (e && (e.name === "OperationError" || e.name === "SyntaxError" || e.name === "DataError")) { save("k", null); route(); return; }
+      if (e && (e.name === "OperationError" || e.name === "SyntaxError" || e.name === "DataError")) { save("k2", null); route(); return; }
       app.innerHTML = '<section class="lock"><h1>Ulanib bo‘lmadi</h1><p>Internet aloqasini tekshiring. Kodingiz saqlangan — qayta kiritish shart emas.</p>' +
         '<button class="btn pri" type="button" id="rt">Qayta urinish ↻</button></section>';
       document.getElementById("rt").onclick = reopen;
@@ -626,5 +710,6 @@
     reopen();
     // Brauzer joy tanqisligida sayt ma'lumotini o'zi o'chirib yubormasligini so'raymiz.
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
-  } else route();
+  } else if (upgraded) lockView("Sayt yangilandi — iltimos, kodingizni bir marta qayta kiriting.");
+  else route();
 })();

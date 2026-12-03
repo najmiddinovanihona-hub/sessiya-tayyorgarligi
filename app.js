@@ -163,7 +163,7 @@
   var pdfCache = {};
   function pdfUrl(key) {
     if (!ENC) return Promise.resolve("pdf/" + key + ".pdf");
-    if (!pdfCache[key]) pdfCache[key] = fetchDec("enc/" + key + ".pdf.bin").then(function (buf) {
+    if (!pdfCache[key]) pdfCache[key] = fetchDecZ(key + ".pdf").then(function (buf) {
       return URL.createObjectURL(new Blob([buf], { type: "application/pdf" }));
     }).catch(function (e) { delete pdfCache[key]; throw e; });
     return pdfCache[key];
@@ -223,8 +223,8 @@
         st.order.forEach(function (id) {
           var it = byId[id];
           if (!st.mix && it.sec !== last) { last = it.sec; if (secs(key)[it.sec]) h += '<div class="sec-h">' + esc(secs(key)[it.sec].name) + "</div>"; }
-          h += '<details class="qa"><summary><span class="n">' + it.n + ".</span><span>" + esc(it.q) + (k[id] === 1 ? " ✅" : "") + '</span></summary><div class="body">' + md(it.a) +
-            '<p class="small" style="margin:10px 0 0"><a href="#/' + key + "/pdf/" + it.page + '">To‘liq javob PDF’da — ' + it.page + "-bet →</a></p></div></details>";
+          // Javob matni faqat savol ochilganda chiziladi — ro'yxat telefonda ham tez ochiladi.
+          h += '<details class="qa" data-id="' + esc(id) + '"><summary><span class="n">' + it.n + ".</span><span>" + esc(it.q) + (k[id] === 1 ? " ✅" : "") + '</span></summary><div class="body"></div></details>';
         });
       } else {
         if (st.i >= st.order.length) st.i = st.order.length - 1;
@@ -243,6 +243,13 @@
           (TOUCH ? "" : '<p class="muted small" style="text-align:center;margin-top:10px">Klaviatura: Probel — aylantirish · ← → — o‘tish · 1 — bilmayman · 2 — bilaman</p>');
       }
       view.innerHTML = h; st.anim = false;
+      if (st.mode === "list") view.querySelectorAll("details.qa").forEach(function (d) {
+        d.addEventListener("toggle", function () {
+          var b = d.querySelector(".body"); if (!d.open || b.firstChild) return;
+          var it = byId[d.getAttribute("data-id")]; if (!it) return;
+          b.innerHTML = md(it.a) + '<p class="small" style="margin:10px 0 0"><a href="#/' + key + "/pdf/" + it.page + '">To‘liq javob PDF’da — ' + it.page + "-bet →</a></p>";
+        });
+      });
       bind();
     }
     function go(d) { var n = st.i + d; if (n < 0 || n >= st.order.length) return; st.i = n; st.back = false; draw(); }
@@ -372,6 +379,14 @@
   function b64(x) { var bin = atob(x), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
   function toB64(buf) { var u = new Uint8Array(buf), t = ""; for (var i = 0; i < u.length; i++) t += String.fromCharCode(u[i]); return btoa(t); }
   function importKey(raw) { return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]); }
+  // Siqilgan nusxani (.gz.bin) olib ochadi — kamroq internet; eski brauzerlarda oddiy .bin olinadi.
+  var GZ = typeof DecompressionStream === "function";
+  function fetchDecZ(name) {
+    if (!GZ) return fetchDec("enc/" + name + ".bin");
+    return fetchDec("enc/" + name + ".gz.bin").then(function (buf) {
+      return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    });
+  }
   function fetchDec(url, key) {
     return fetch(url, { cache: "no-cache" }).then(function (r) { if (!r.ok) throw new Error("net"); return r.arrayBuffer(); }).then(function (buf) {
       return crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(buf, 0, 12) }, key || KEY, new Uint8Array(buf, 12));
@@ -387,10 +402,13 @@
     if (!SB) return Promise.reject(new Error("nosb"));
     var hd = { apikey: SB.key, "Content-Type": "application/json" };
     if (SB.key.indexOf("sb_") !== 0) hd.Authorization = "Bearer " + SB.key;
-    return fetch(SB.url + "/rest/v1/rpc/" + fn, { method: "POST", headers: hd, body: JSON.stringify(body || {}) }).then(function (r) {
+    // Server javob bermasa sahifa cheksiz kutib qolmasin: 10 soniyadan keyin to'xtatiladi.
+    var ac = window.AbortController ? new AbortController() : null, tm = ac && setTimeout(function () { ac.abort(); }, 10000);
+    return fetch(SB.url + "/rest/v1/rpc/" + fn, { method: "POST", headers: hd, body: JSON.stringify(body || {}), signal: ac ? ac.signal : undefined }).then(function (r) {
+      clearTimeout(tm);
       if (!r.ok) throw new Error("sb " + r.status);
       return r.status === 204 ? null : r.json();
-    });
+    }, function (e) { clearTimeout(tm); throw e && e.name === "AbortError" ? new Error("javob kelmadi") : e; });
   }
   function logVisit() {
     var h = load("kh", null); if (!SB || !h) return;
@@ -401,7 +419,7 @@
   function openWith(raw) {
     raw = new Uint8Array(raw);
     return importKey(raw.slice(0, 32)).then(function (k) { KEY = k; return raw.length >= 64 ? importKey(raw.slice(32, 64)) : null; }).then(function (ak) {
-      ADMIN = ak; return fetchDec("enc/data.bin");
+      ADMIN = ak; return fetchDecZ("data");
     }).then(function (buf) {
       DATA = JSON.parse(new TextDecoder().decode(buf)); unlocked = true;
       document.getElementById("logout").hidden = false;

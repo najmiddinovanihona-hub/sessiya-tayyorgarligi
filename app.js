@@ -414,7 +414,7 @@
     var h = load("kh", null); if (!SB || !h) return;
     var d = new Date().toISOString().slice(0, 10);
     if (load("klog", "") === d) return;
-    rpc("log_kirish", { p_h: h }).then(function () { save("klog", d); }, function () {});
+    rpc("log_kirish", { p_h: h, p_ism: load("name", "") || "" }).then(function () { save("klog", d); }, function () {});
   }
   function openWith(raw) {
     raw = new Uint8Array(raw);
@@ -444,16 +444,20 @@
   function lockView(msg) {
     document.title = "Kirish — Sessiya tayyorgarligi";
     app.innerHTML = '<section class="lock"><div class="hello">Yopiq material</div><h1>Kirish kodi</h1>' +
-      "<p>Bu sayt faqat xaridorlar uchun. Sizga berilgan shaxsiy kirish kodini kiriting.</p>" +
-      '<form id="lk-f" autocomplete="off"><input id="lk-i" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" aria-label="Kirish kodi">' +
+      "<p>Bu sayt faqat xaridorlar uchun. Ismingizni va sizga berilgan shaxsiy kirish kodini kiriting.</p>" +
+      '<form id="lk-f" autocomplete="off"><input id="lk-n" type="text" autocomplete="name" autocapitalize="words" maxlength="80" placeholder="Ism va familiyangiz" aria-label="Ism va familiya" value="' + esc(load("name", "") || "") + '">' +
+      '<input id="lk-i" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" aria-label="Kirish kodi">' +
       '<button class="btn pri" type="submit" id="lk-b">Kirish →</button></form>' +
       '<div class="lk-msg" id="lk-m" role="alert">' + (msg || "") + "</div>" +
       '<p class="lk-note">Siz bu materialni o‘z mehnatingiz evaziga oldingiz. Iltimos, kodni va materialni boshqalarga tarqatmang — shu bilan o‘z mehnatingizni ham, saytni yaratgan inson mehnatini ham qadrlagan bo‘lasiz.</p></section>';
-    var f = document.getElementById("lk-f"), inp = document.getElementById("lk-i"), btn = document.getElementById("lk-b"), m = document.getElementById("lk-m");
-    inp.focus();
+    var f = document.getElementById("lk-f"), inp = document.getElementById("lk-i"), btn = document.getElementById("lk-b"), m = document.getElementById("lk-m"), nm = document.getElementById("lk-n");
+    (nm.value ? inp : nm).focus();
     f.onsubmit = function (ev) {
       ev.preventDefault();
-      if (!inp.value.trim()) return;
+      var name = nm.value.replace(/\s+/g, " ").trim();
+      if (name.length < 2) { m.textContent = "Ism va familiyangizni yozing."; nm.focus(); return; }
+      if (!inp.value.trim()) { m.textContent = "Kirish kodini kiriting."; inp.focus(); return; }
+      save("name", name);
       if (!window.crypto || !crypto.subtle) { m.textContent = "Bu brauzer shifrlashni qo‘llamaydi. Chrome, Edge, Firefox yoki Safari’ning yangi versiyasida oching."; return; }
       btn.disabled = true; m.textContent = "Tekshirilmoqda…";
       var typed = inp.value;
@@ -504,6 +508,11 @@
       admData.codes.forEach(function (c) { var m = admSrv.marks[c.h]; if (m) given[c.code] = { name: m.ism || "", at: m.sana || "", on: m.berildi !== false }; });
     }
     admData.codes.forEach(function (c) { if (!(c.code in given) && c.label) given[c.code] = { name: c.label, at: "", on: true }; });
+    // Kod bilan kirgan odam yozgan ism — admin hali ism yozmagan bo'lsa, o'shani ko'rsatamiz.
+    if (live) admData.codes.forEach(function (c) {
+      var u = admSrv.used[c.h];
+      if (u && u.ism && !(given[c.code] && given[c.code].name)) given[c.code] = { name: u.ism, at: String(u.birinchi || "").slice(0, 10), on: true, auto: true };
+    });
     function isGiven(c) { return !!(given[c.code] && given[c.code].on !== false && (given[c.code].name || given[c.code].on)); }
     function usedOf(c) { return live ? admSrv.used[c.h] || null : null; }
     function setMark(c, mark) {
@@ -538,11 +547,13 @@
         '<div class="adm-list">';
       list.forEach(function (c) {
         var e = given[c.code] || {}, on = isGiven(c), us = usedOf(c);
-        var when = live ? (us ? "Kirgan: " + fmtDate(us.oxirgi) + " · " + us.soni + " kun" : (on ? "Hali kirmagan" : "")) : (e.at || "");
+        var names = us && us.ismlar && us.ismlar.length ? us.ismlar : (us && us.ism ? [us.ism] : []);
+        var when = live ? (us ? "Kirgan: " + (names.length ? names.join(", ") + " · " : "") + fmtDate(us.oxirgi) + " · " + us.soni + " kun" : (on ? "Hali kirmagan" : "")) : (e.at || "");
+        var warn = names.length > 1 ? '<span class="adm-warn">⚠ Bu kod bilan ' + names.length + " xil ism kirgan — kod boshqalarga berilgan bo‘lishi mumkin</span>" : "";
         h += '<div class="adm-row' + (on ? " on" : "") + (us ? " used" : "") + '" data-c="' + esc(c.code) + '"><span class="n">' + c.n + '</span><code class="code">' + esc(c.code) + "</code>" +
           '<span class="st ' + (us ? "u" : on ? "g" : "f") + '">' + (us ? "Ishlatilgan" : on ? "Berilgan" : "Bo‘sh") + "</span>" +
           '<input class="who" type="text" placeholder="Kimga berildi (ism)" value="' + esc(e.name || "") + '" aria-label="Kimga berildi">' +
-          '<span class="when" title="' + esc(us ? "Birinchi: " + fmtDate(us.birinchi) : "") + '">' + esc(when) + "</span>" +
+          '<span class="when" title="' + esc(us ? "Birinchi: " + fmtDate(us.birinchi) : "") + '">' + esc(when) + "</span>" + warn +
           '<button class="btn sm" data-a="copy" type="button">Xabarni nusxalash</button>' +
           '<button class="btn sm" data-a="toggle" type="button">' + (on ? "Bo‘shatish" : "Berildi") + "</button></div>";
       });
